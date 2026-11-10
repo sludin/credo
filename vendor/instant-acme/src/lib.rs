@@ -28,7 +28,7 @@ mod types;
 pub use types::{
     AccountCredentials, Authorization, AuthorizationStatus, Challenge, ChallengeType, Error,
     Identifier, LetsEncrypt, NewAccount, NewOrder, OrderState, OrderStatus, Problem,
-    RevocationReason, RevocationRequest, ZeroSsl,
+    RenewalInfo, RevocationReason, RevocationRequest, SuggestedWindow, ZeroSsl,
 };
 use types::{
     DirectoryUrls, Empty, FinalizeRequest, Header, JoseJson, Jwk, KeyOrKeyId, NewAccountPayload,
@@ -410,6 +410,19 @@ impl Account {
         let _ = Problem::from_response(rsp).await?;
         Ok(())
     }
+
+    /// Returns whether the CA backing this account advertises ACME Renewal Information (RFC 9773)
+    pub fn supports_ari(&self) -> bool {
+        self.inner.client.urls.renewal_info.is_some()
+    }
+
+    /// Fetches ACME Renewal Information (RFC 9773) for the certificate identified by `cert_id`
+    ///
+    /// Returns `Ok(None)` if the CA doesn't support ARI, or has no renewal information for
+    /// this certificate (for example, because it doesn't recognize the certificate).
+    pub async fn renewal_info(&self, cert_id: &str) -> Result<Option<RenewalInfo>, Error> {
+        self.inner.client.get_renewal_info(cert_id).await
+    }
 }
 
 struct AccountInner {
@@ -489,6 +502,26 @@ impl Client {
             http,
             urls: serde_json::from_slice(&body)?,
         })
+    }
+
+    /// Fetches ACME Renewal Information (RFC 9773) for the certificate identified by `cert_id`
+    ///
+    /// <https://datatracker.ietf.org/doc/html/rfc9773#section-4.1>
+    async fn get_renewal_info(&self, cert_id: &str) -> Result<Option<RenewalInfo>, Error> {
+        let Some(base) = self.urls.renewal_info.as_deref() else {
+            return Ok(None);
+        };
+
+        let req = Request::builder()
+            .uri(format!("{}/{cert_id}", base.trim_end_matches('/')))
+            .body(Full::default())
+            .expect("infallible error should not occur");
+        let rsp = self.http.request(req).await?;
+        if rsp.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+
+        Problem::check(rsp).await.map(Some)
     }
 
     async fn post(
@@ -757,5 +790,34 @@ mod tests {
         const CREDENTIALS: &str = r#"{"id":"id","key_pkcs8":"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgJVWC_QzOTCS5vtsJp2IG-UDc8cdDfeoKtxSZxaznM-mhRANCAAQenCPoGgPFTdPJ7VLLKt56RxPlYT1wNXnHc54PEyBg3LxKaH0-sJkX0mL8LyPEdsfL_Oz4TxHkWLJGrXVtNhfH","directory":"https://acme-staging-v02.api.letsencrypt.org/directory"}"#;
         Account::from_credentials(serde_json::from_str::<AccountCredentials>(CREDENTIALS)?).await?;
         Ok(())
+    }
+
+    #[test]
+    fn directory_urls_captures_renewal_info() {
+        // Real shape of Let's Encrypt's directory response (RFC 9773).
+        const DIRECTORY: &str = r#"{
+            "newNonce": "https://example.org/acme/new-nonce",
+            "newAccount": "https://example.org/acme/new-acct",
+            "newOrder": "https://example.org/acme/new-order",
+            "revokeCert": "https://example.org/acme/revoke-cert",
+            "keyChange": "https://example.org/acme/key-change",
+            "renewalInfo": "https://example.org/acme/renewal-info"
+        }"#;
+        let urls: DirectoryUrls = serde_json::from_str(DIRECTORY).unwrap();
+        assert_eq!(
+            urls.renewal_info,
+            Some("https://example.org/acme/renewal-info".to_string())
+        );
+    }
+
+    #[test]
+    fn directory_urls_without_renewal_info_is_none() {
+        const DIRECTORY: &str = r#"{
+            "newNonce": "https://example.org/acme/new-nonce",
+            "newAccount": "https://example.org/acme/new-acct",
+            "newOrder": "https://example.org/acme/new-order"
+        }"#;
+        let urls: DirectoryUrls = serde_json::from_str(DIRECTORY).unwrap();
+        assert_eq!(urls.renewal_info, None);
     }
 }

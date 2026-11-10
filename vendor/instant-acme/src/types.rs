@@ -391,6 +391,34 @@ pub(crate) struct DirectoryUrls {
     pub(crate) new_authz: Option<String>,
     pub(crate) revoke_cert: Option<String>,
     pub(crate) key_change: Option<String>,
+    /// ACME Renewal Information (RFC 9773). Absent for CAs that don't support it.
+    pub(crate) renewal_info: Option<String>,
+}
+
+/// ACME Renewal Information (ARI) for a certificate, as described in RFC 9773
+///
+/// <https://datatracker.ietf.org/doc/html/rfc9773#section-4.1>
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenewalInfo {
+    /// The window of time in which the CA recommends renewing the certificate
+    pub suggested_window: SuggestedWindow,
+    /// An optional URL pointing to a page explaining the reason for this renewal window
+    pub explanation_url: Option<String>,
+}
+
+/// A suggested renewal window, as described in RFC 9773
+///
+/// Timestamps are kept as the raw RFC 3339 strings returned by the server; this crate
+/// has no date/time dependency, so parsing is left to the caller.
+///
+/// <https://datatracker.ietf.org/doc/html/rfc9773#section-4.1>
+#[derive(Debug, Clone, Deserialize)]
+pub struct SuggestedWindow {
+    /// The start of the suggested renewal window, as an RFC 3339 timestamp
+    pub start: String,
+    /// The end of the suggested renewal window, as an RFC 3339 timestamp
+    pub end: String,
 }
 
 #[derive(Serialize)]
