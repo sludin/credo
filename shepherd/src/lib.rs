@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod acme_client;
 pub mod alerts;
+pub mod ari;
 pub mod assignments;
 pub mod auth;
 pub mod cas;
