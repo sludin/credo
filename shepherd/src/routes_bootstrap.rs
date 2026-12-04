@@ -409,6 +409,7 @@ pub(crate) async fn sign_csr_via_vigil(
 }
 
 fn build_corgi_bootstrap_client(expected_fingerprint: &str) -> anyhow::Result<reqwest::Client> {
+    credo_lib::tls::install_crypto_provider();
     let normalized = expected_fingerprint.replace(':', "").to_lowercase();
     let verifier = std::sync::Arc::new(FingerprintVerifier {
         expected_hex: normalized,
@@ -460,7 +461,7 @@ impl rustls::client::danger::ServerCertVerifier for FingerprintVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
@@ -474,12 +475,12 @@ impl rustls::client::danger::ServerCertVerifier for FingerprintVerifier {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }

@@ -17,6 +17,18 @@ use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
 
+/// Install aws-lc-rs as the process-wide rustls crypto provider.
+///
+/// aws-lc-rs offers the hybrid post-quantum key exchange X25519MLKEM768 (preferred, via
+/// rustls' `prefer-post-quantum` feature); `ring` has no ML-KEM. Both providers end up
+/// compiled in (the vendored instant-acme and reqwest still enable `ring`), so rustls
+/// cannot choose a default itself and panics unless one is installed. Every binary calls
+/// this at startup, and each function that builds a rustls config calls it too, so library
+/// code and tests do not depend on a binary having run first. Safe to call repeatedly.
+pub fn install_crypto_provider() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
 /// Raw DER bytes of the client certificate from the TLS handshake.
 /// Injected into request extensions by the TLS acceptor loop.
 #[derive(Clone, Debug)]
@@ -63,6 +75,7 @@ fn build_server_tls_inner(
     key: PrivateKeyDer<'static>,
     client_ca_path: Option<&Path>,
 ) -> Result<Arc<ServerConfig>> {
+    install_crypto_provider();
     let client_verifier = match client_ca_path {
         Some(ca_path) => {
             let ca_file = std::fs::File::open(ca_path)

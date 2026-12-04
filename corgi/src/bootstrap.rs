@@ -480,6 +480,7 @@ fn node_identity_entry(config: &CorgiConfig) -> crate::config::FlockEntry {
 
 fn build_ephemeral_tls(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::ServerConfig>> {
     use rustls::ServerConfig;
+    credo_lib::tls::install_crypto_provider();
     let certs = rustls_pemfile::certs(&mut std::io::BufReader::new(cert_pem.as_bytes()))
         .collect::<Result<Vec<_>, _>>()
         .context("Parsing bootstrap cert")?;

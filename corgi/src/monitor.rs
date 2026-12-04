@@ -227,6 +227,7 @@ async fn connect_first(
 /// expired, self-signed, or wrong-CA cert is data for the mismatch check,
 /// not a connection error. `Unreachable` means TCP or handshake failure only.
 async fn probe_endpoint(cfg: &MonitorConfig, sni: &str) -> anyhow::Result<EndpointProbe> {
+    credo_lib::tls::install_crypto_provider();
     let server_name = rustls::pki_types::ServerName::try_from(sni.to_string())
         .or_else(|_| rustls::pki_types::ServerName::try_from(cfg.host.clone()))
         .with_context(|| format!("invalid server name '{}'", sni))?;
@@ -471,7 +472,7 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnyServerCert {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
@@ -485,12 +486,12 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAnyServerCert {
             message,
             cert,
             dss,
-            &rustls::crypto::ring::default_provider().signature_verification_algorithms,
+            &rustls::crypto::aws_lc_rs::default_provider().signature_verification_algorithms,
         )
     }
 
     fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .signature_verification_algorithms
             .supported_schemes()
     }
@@ -544,6 +545,7 @@ mod tests {
         let key = rustls_pemfile::private_key(&mut std::io::BufReader::new(key_pem.as_bytes()))
             .unwrap()
             .unwrap();
+        credo_lib::tls::install_crypto_provider();
         let cfg = rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(certs, key)

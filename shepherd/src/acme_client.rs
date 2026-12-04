@@ -162,6 +162,7 @@ fn build_instant_acme_client(
     use rustls_pemfile::certs as parse_certs;
     use rustls_pemfile::private_key as parse_key;
 
+    credo_lib::tls::install_crypto_provider();
     let mut root_store = rustls::RootCertStore::empty();
 
     if let Some(tls) = &config.tls {

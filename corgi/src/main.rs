@@ -94,6 +94,7 @@ fn check_running_user() -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    credo_lib::tls::install_crypto_provider();
     dotenvy::dotenv().ok();
     let cli = Cli::parse();
 

@@ -31,7 +31,7 @@ webpki-roots   = "1"
 
 # ACME client
 instant-acme = "0.6"
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "aws-lc-rs"] }
 bytes        = "1"
 
 # HTTP client
