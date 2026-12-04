@@ -329,6 +329,7 @@ pub async fn enroll_corgi(
                 methods: None,
             }),
             renew_before_days: None,
+            renew_at_percent_remaining: None,
             days: None,
             cert_mode: None,
             key_mode: None,

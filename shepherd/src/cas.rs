@@ -49,6 +49,8 @@ struct RawAcmeConfig {
     ca_path: Option<String>,
     insecure_skip_verify: Option<bool>,
     rate_limits: Option<RawRateLimits>,
+    ari_enabled: Option<bool>,
+    renew_at_percent_remaining: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -355,6 +357,8 @@ fn parse_ca_entry(name: &str, entry: RawCaEntry, base: &Path) -> Result<CaConfig
             default_validation,
             tls,
             insecure_skip_verify: raw.insecure_skip_verify.unwrap_or(false),
+            ari_enabled: raw.ari_enabled,
+            renew_at_percent_remaining: raw.renew_at_percent_remaining,
             rate_limits: raw.rate_limits.map(|rl| crate::types::CaRateLimits {
                 certificates_per_domain: rl.certificates_per_domain.map(|l| {
                     crate::types::CaRateLimit {

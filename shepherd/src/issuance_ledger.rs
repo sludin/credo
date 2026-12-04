@@ -700,6 +700,7 @@ mod tests {
             domain: Some("www.example.com".into()),
             sans: vec!["api.example.com".into()],
             renew_before_days: None,
+            renew_at_percent_remaining: None,
             days: None,
             identity_uri: None,
             validation: None,
@@ -727,6 +728,7 @@ mod tests {
             domain: Some("api.example.com".into()), // duplicate of sans[0]
             sans: vec!["api.example.com".into()],
             renew_before_days: None,
+            renew_at_percent_remaining: None,
             days: None,
             identity_uri: None,
             validation: None,

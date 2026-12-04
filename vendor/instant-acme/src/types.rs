@@ -404,6 +404,8 @@ pub struct RenewalInfo {
     /// The window of time in which the CA recommends renewing the certificate
     pub suggested_window: SuggestedWindow,
     /// An optional URL pointing to a page explaining the reason for this renewal window
+    // RFC 9773 spells this `explanationURL`, which `camelCase` would not produce.
+    #[serde(rename = "explanationURL")]
     pub explanation_url: Option<String>,
 }
 

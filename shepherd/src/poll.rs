@@ -590,6 +590,27 @@ struct CsrResponse {
     csr_pem: String,
 }
 
+/// Fetches the CA's current renewal window for the live cert and caches it in the certstore.
+async fn refresh_ari(
+    state: &AppState,
+    ca_config: &crate::types::AcmeCaConfig,
+    assignment: &ManagedAssignment,
+    store_dir: &std::path::Path,
+) -> anyhow::Result<Option<crate::types::AriWindow>> {
+    let Some(der) = crate::cert_store::read_leaf_der(store_dir, &assignment.cert_name) else {
+        return Ok(None);
+    };
+    let account = state
+        .acme_accounts
+        .get_or_create(&assignment.ca, ca_config)
+        .await?;
+    let window = crate::ari::fetch_ari_window(&account, &der).await?;
+    if let Some(w) = &window {
+        crate::cert_store::persist_ari_window(store_dir, &assignment.cert_name, w)?;
+    }
+    Ok(window)
+}
+
 async fn cert_maintenance(
     state: &AppState,
     node: &CorgiNodeConfig,
@@ -605,11 +626,47 @@ async fn cert_maintenance(
 
     let config = state.config.load_full();
     let store_dir = &config.cert_store_dir;
-    let local_cert = read_cert_store_entry(store_dir, &assignment.cert_name);
+    let mut local_cert = read_cert_store_entry(store_dir, &assignment.cert_name);
     let renew_before: f64 = assignment
         .renew_before_days
         .map(|d| d as f64)
         .unwrap_or(config.renew_before_days);
+
+    // ACME Renewal Information: if the CA offers it, keep a fresh copy of this cert's
+    // suggested window in the certstore and let it drive the renewal decision.
+    let ca_config = state
+        .cas
+        .read()
+        .await
+        .get(&assignment.ca)
+        .map(|ca| ca.config.clone());
+    if let (Some(entry), Some(ca_cfg)) = (local_cert.as_mut(), ca_config.as_ref()) {
+        if ca_cfg.ari_enabled != Some(false)
+            && crate::ari::ari_needs_refresh(entry.ari.as_ref(), Utc::now())
+        {
+            match refresh_ari(state, ca_cfg, assignment, store_dir).await {
+                Ok(Some(window)) => entry.ari = Some(window),
+                Ok(None) => {
+                    entry.ari = None;
+                    if ca_cfg.ari_enabled == Some(true) {
+                        // Required but unavailable: fall back to the thresholds rather than
+                        // blocking renewal, and make the misconfiguration visible.
+                        tracing::warn!(
+                            cert = %assignment.cert_name,
+                            ca = %assignment.ca,
+                            "ariEnabled is true but the CA offers no renewal information; using thresholds"
+                        );
+                    }
+                }
+                Err(e) => tracing::warn!(
+                    cert = %assignment.cert_name,
+                    ca = %assignment.ca,
+                    error = %format!("{e:#}"),
+                    "Could not refresh ARI window; using cached window or thresholds"
+                ),
+            }
+        }
+    }
 
     // Also renew when the cert exists in Shepherd's store but Corgi is missing the key.
     // This happens when the corgi sync installs a cert via pull (Shepherd has no key to
@@ -623,13 +680,30 @@ async fn cert_maintenance(
             .unwrap_or(false)
     };
 
-    let needs_renewal = match &local_cert {
-        None => true,
-        Some(e) => e
-            .expires_in_days
-            .map(|d| d <= renew_before as i64)
-            .unwrap_or(true),
-    } || corgi_missing_key;
+    let policy = crate::ari::RenewalPolicy {
+        renew_before_days: renew_before,
+        renew_at_percent_remaining: crate::ari::resolve_percent_remaining(
+            assignment.renew_at_percent_remaining,
+            assignment.renew_before_days.is_some(),
+            ca_config.as_ref().and_then(|c| c.renew_at_percent_remaining),
+        ),
+    };
+    let threshold_reason = match &local_cert {
+        None => None,
+        Some(e) => match e.valid_to {
+            // Unreadable expiry: renew, as before.
+            None => Some(crate::ari::RenewalReason::DaysThreshold),
+            Some(valid_to) => crate::ari::renewal_reason(
+                Utc::now(),
+                &assignment.cert_name,
+                e.valid_from,
+                valid_to,
+                e.ari.as_ref(),
+                policy,
+            ),
+        },
+    };
+    let needs_renewal = local_cert.is_none() || threshold_reason.is_some() || corgi_missing_key;
 
     if !needs_renewal {
         return Ok(());
@@ -675,7 +749,7 @@ async fn cert_maintenance(
     } else if corgi_missing_key {
         "corgi missing key"
     } else {
-        "expiry threshold reached"
+        threshold_reason.map(|r| r.as_str()).unwrap_or("expiry threshold reached")
     };
     tracing::info!(
         corgi = %node.name,
@@ -946,6 +1020,7 @@ mod tests {
             domain: domain.map(String::from),
             sans: sans.iter().map(|s| s.to_string()).collect(),
             renew_before_days: None,
+            renew_at_percent_remaining: None,
             days: None,
             identity_uri: None,
             validation: None,

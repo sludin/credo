@@ -108,6 +108,13 @@ pub struct AcmeCaConfig {
     pub tls: Option<AcmeTlsConfig>,
     pub insecure_skip_verify: bool,
     pub rate_limits: Option<CaRateLimits>,
+    /// ACME Renewal Information (RFC 9773) support for this CA.
+    /// `None` = auto-detect from the CA's directory (default).
+    /// `Some(false)` = force off. `Some(true)` = require (error if the CA doesn't advertise it).
+    pub ari_enabled: Option<bool>,
+    /// Fraction of a cert's observed total lifetime remaining that triggers renewal when
+    /// ARI is absent or disabled. E.g. `0.30` renews once 30% of the lifetime remains.
+    pub renew_at_percent_remaining: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -145,6 +152,9 @@ pub struct ManagedAssignment {
     #[serde(default)]
     pub sans: Vec<String>,
     pub renew_before_days: Option<u32>,
+    /// Per-assignment override of the CA's `renew_at_percent_remaining` (see
+    /// `AcmeCaConfig::renew_at_percent_remaining`).
+    pub renew_at_percent_remaining: Option<f64>,
     pub days: Option<u32>,
     pub identity_uri: Option<String>,
     pub validation: Option<AssignmentValidation>,
@@ -372,6 +382,21 @@ pub struct CertStoreEntry {
     pub valid_to: Option<DateTime<Utc>>,
     pub expires_in_days: Option<i64>,
     pub subject: Option<String>,
+    pub valid_from: Option<DateTime<Utc>>,
+    pub ari: Option<AriWindow>,
+}
+
+/// A suggested ACME Renewal Information (RFC 9773) renewal window for a cert, as last
+/// fetched from its CA, persisted alongside the cert material in the certstore.
+///
+/// <https://datatracker.ietf.org/doc/html/rfc9773#section-4.1>
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AriWindow {
+    pub start: DateTime<Utc>,
+    pub end: DateTime<Utc>,
+    pub explanation_url: Option<String>,
+    pub fetched_at: DateTime<Utc>,
 }
 
 #[cfg(test)]

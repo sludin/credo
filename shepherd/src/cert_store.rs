@@ -3,7 +3,10 @@ use chrono::Utc;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-use crate::types::CertStoreEntry;
+use crate::types::{AriWindow, CertStoreEntry};
+
+/// Sidecar holding the last ARI window fetched for the live cert, next to its PEMs.
+const ARI_SIDECAR: &str = "ari.json";
 
 // ---------------------------------------------------------------------------
 // Full cert material (PEM strings + parsed metadata)
@@ -74,6 +77,7 @@ pub fn read_cert_store_entry(store_dir: &Path, cert_name: &str) -> Option<CertSt
     let not_after = cert.validity().not_after.timestamp();
     let valid_to = chrono::DateTime::from_timestamp(not_after, 0)?;
     let expires_in_days = (valid_to - Utc::now()).num_days();
+    let valid_from = chrono::DateTime::from_timestamp(cert.validity().not_before.timestamp(), 0);
 
     Some(CertStoreEntry {
         name: cert_name.to_string(),
@@ -81,7 +85,43 @@ pub fn read_cert_store_entry(store_dir: &Path, cert_name: &str) -> Option<CertSt
         valid_to: Some(valid_to),
         expires_in_days: Some(expires_in_days),
         subject: Some(cert.subject().to_string()),
+        valid_from,
+        ari: read_ari_window(store_dir, cert_name),
     })
+}
+
+/// DER bytes of the live leaf certificate, for ARI certID computation.
+pub fn read_leaf_der(store_dir: &Path, cert_name: &str) -> Option<Vec<u8>> {
+    if !is_safe_cert_name(cert_name) {
+        return None;
+    }
+    let pem = std::fs::read_to_string(store_dir.join("live").join(cert_name).join("cert.pem")).ok()?;
+    pem_der(&pem)
+}
+
+/// Reads the cached ARI window for the live cert, if one was persisted and still parses.
+pub fn read_ari_window(store_dir: &Path, cert_name: &str) -> Option<AriWindow> {
+    if !is_safe_cert_name(cert_name) {
+        return None;
+    }
+    let path = store_dir.join("live").join(cert_name).join(ARI_SIDECAR);
+    let json = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&json).ok()
+}
+
+/// Persists the ARI window for the live cert. It is tied to the cert currently live, so
+/// `persist_issued_material` removes it when a new cert is installed.
+pub fn persist_ari_window(store_dir: &Path, cert_name: &str, window: &AriWindow) -> Result<()> {
+    anyhow::ensure!(is_safe_cert_name(cert_name), "unsafe cert name: {cert_name:?}");
+    let live_dir = store_dir.join("live").join(cert_name);
+    std::fs::create_dir_all(&live_dir).context("Creating live dir")?;
+    let path = live_dir.join(ARI_SIDECAR);
+    let json = serde_json::to_string_pretty(window).context("Serializing ARI window")?;
+    // Write-then-rename so a crash never leaves a truncated sidecar.
+    let tmp = live_dir.join(format!("{ARI_SIDECAR}.tmp"));
+    std::fs::write(&tmp, json).with_context(|| format!("Writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).with_context(|| format!("Writing {}", path.display()))?;
+    Ok(())
 }
 
 pub fn list_cert_store_entries(store_dir: &Path) -> Vec<String> {
@@ -123,6 +163,9 @@ pub fn persist_issued_material(
     replace_symlink(&cert_arc, &live_dir.join("cert.pem"))?;
     replace_symlink(&chain_arc, &live_dir.join("chain.pem"))?;
     replace_symlink(&full_arc, &live_dir.join("fullchain.pem"))?;
+
+    // Any cached ARI window described the previous cert.
+    let _ = std::fs::remove_file(live_dir.join(ARI_SIDECAR));
 
     if let Some(key) = key_pem {
         let key_arc = write(&format!("privkey-{ordinal:04}.pem"), key)?;
@@ -170,4 +213,44 @@ fn replace_symlink(target: &Path, link: &Path) -> Result<()> {
     }
     std::os::unix::fs::symlink(target, link)
         .with_context(|| format!("Creating symlink {} → {}", link.display(), target.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration, TimeZone};
+
+    #[test]
+    fn ari_window_round_trips_through_the_sidecar() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let window = AriWindow {
+            start: Utc.with_ymd_and_hms(2026, 11, 10, 0, 0, 0).unwrap(),
+            end: Utc.with_ymd_and_hms(2026, 11, 13, 0, 0, 0).unwrap(),
+            explanation_url: Some("https://example.org/ari-explanation".to_string()),
+            fetched_at: Utc.with_ymd_and_hms(2026, 11, 9, 12, 0, 0).unwrap(),
+        };
+
+        assert!(read_ari_window(dir.path(), "example.com").is_none());
+
+        persist_ari_window(dir.path(), "example.com", &window).expect("persisting ari window");
+
+        let read_back = read_ari_window(dir.path(), "example.com").expect("ari window present");
+        assert_eq!(read_back.start, window.start);
+        assert_eq!(read_back.end, window.end);
+        assert_eq!(read_back.explanation_url, window.explanation_url);
+        assert_eq!(read_back.fetched_at, window.fetched_at);
+    }
+
+    #[test]
+    fn persist_ari_window_rejects_unsafe_cert_names() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let window = AriWindow {
+            start: Utc::now(),
+            end: Utc::now() + Duration::days(1),
+            explanation_url: None,
+            fetched_at: Utc::now(),
+        };
+
+        assert!(persist_ari_window(dir.path(), "../escape", &window).is_err());
+    }
 }

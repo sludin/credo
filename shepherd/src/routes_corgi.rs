@@ -485,6 +485,7 @@ mod tests {
             domain: domain.map(String::from),
             sans: sans.iter().map(|s| s.to_string()).collect(),
             renew_before_days: None,
+            renew_at_percent_remaining: None,
             days: None,
             identity_uri: None,
             validation: None,
