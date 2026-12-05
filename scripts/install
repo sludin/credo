@@ -134,7 +134,8 @@ chown_dir() {
   if [[ -n "${files_str// /}" ]]; then
     local f
     for f in $files_str; do
-      cmd+=" && ${sudo_cmd}chown -R '$owner' '$dir/$f'"
+      # Skip declared files that were not staged (the staging step warns and skips them too).
+      cmd+=" && ${sudo_cmd}sh -c \"test ! -e '$dir/$f' || chown -R '$owner' '$dir/$f'\""
     done
   else
     # No explicit file list: recurse, but prune cert-store state.
