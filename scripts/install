@@ -85,9 +85,11 @@ ensure_dir() {
   if [[ "$sudo_rsync" == "true" ]]; then
     # Create with root sudo, then hand ownership to remote_user so rsync can write.
     # Using sudo -u <user> mkdir would fail: the service user can't create /var/apps/credo.
+    # Skipped when the directory already exists (scripts/install setup creates it), so a
+    # target without passwordless sudo for mkdir/chown (OPNsense) still deploys.
     if [[ -n "$remote_user" ]]; then
       run_cmd "$host" "$port" "$ssh_opts" \
-        "sudo mkdir -p '$dir' && sudo chown '$remote_user' '$dir'" || {
+        "test -d '$dir' || { sudo mkdir -p '$dir' && sudo chown '$remote_user' '$dir'; }" || {
         echo "[install] ERROR: could not create $dir on $host." >&2
         echo "[install] If service users don't exist yet, run: scripts/install setup" >&2
         return 1
@@ -384,13 +386,13 @@ _deploy_rust() {
   build_rust_binary_staging "$crate_dir" "$binary" "$arch" "$profile" "$files_str" "$svc_json" "$label"
   local staging_dir="$STAGING_DIR"
 
-  if ! $DRY_RUN; then ensure_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$sudo_rsync" "$remote_user"; fi
-  rsync_deploy "$staging_dir" "$host" "$remote_dir" "$port" "$ssh_opts" "$rsync_opts" "$sudo_rsync" "$remote_user"
+  if ! $DRY_RUN; then ensure_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$sudo_rsync" "$remote_user" || return 1; fi
+  rsync_deploy "$staging_dir" "$host" "$remote_dir" "$port" "$ssh_opts" "$rsync_opts" "$sudo_rsync" "$remote_user" || return 1
 
   if ! $DRY_RUN; then
-    if [[ -n "$owner" ]]; then chown_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$owner" "$sudo_rsync" "$files_str"; fi
-    if [[ -n "$dir_mode" ]]; then chmod_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$dir_mode"; fi
-    if [[ -n "$post_deploy" ]]; then run_post_deploy "$host" "$port" "$ssh_opts" "$remote_dir" "$post_deploy"; fi
+    if [[ -n "$owner" ]]; then chown_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$owner" "$sudo_rsync" "$files_str" || return 1; fi
+    if [[ -n "$dir_mode" ]]; then chmod_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$dir_mode" || return 1; fi
+    if [[ -n "$post_deploy" ]]; then run_post_deploy "$host" "$port" "$ssh_opts" "$remote_dir" "$post_deploy" || return 1; fi
   fi
 
   if $DRY_RUN; then
@@ -414,14 +416,14 @@ _deploy_ts() {
   build_ts_staging "$service_dir" "$service_key" "$files_str"
   local staging_dir="$STAGING_DIR"
 
-  if ! $DRY_RUN; then ensure_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$sudo_rsync" "$remote_user"; fi
-  rsync_deploy "$staging_dir" "$host" "$remote_dir" "$port" "$ssh_opts" "$rsync_opts" "$sudo_rsync" "$remote_user"
+  if ! $DRY_RUN; then ensure_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$sudo_rsync" "$remote_user" || return 1; fi
+  rsync_deploy "$staging_dir" "$host" "$remote_dir" "$port" "$ssh_opts" "$rsync_opts" "$sudo_rsync" "$remote_user" || return 1
 
   if ! $DRY_RUN; then
     npm_install_remote "$host" "$port" "$ssh_opts" "$remote_dir" "$remote_user"
-    if [[ -n "$owner" ]]; then chown_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$owner" "$sudo_rsync" "$files_str"; fi
-    if [[ -n "$dir_mode" ]]; then chmod_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$dir_mode"; fi
-    if [[ -n "$post_deploy" ]]; then run_post_deploy "$host" "$port" "$ssh_opts" "$remote_dir" "$post_deploy"; fi
+    if [[ -n "$owner" ]]; then chown_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$owner" "$sudo_rsync" "$files_str" || return 1; fi
+    if [[ -n "$dir_mode" ]]; then chmod_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$dir_mode" || return 1; fi
+    if [[ -n "$post_deploy" ]]; then run_post_deploy "$host" "$port" "$ssh_opts" "$remote_dir" "$post_deploy" || return 1; fi
   fi
 
   if $DRY_RUN; then
@@ -445,13 +447,13 @@ _deploy_shell() {
   build_shell_staging "$service_dir" "$service_key" "$files_str"
   local staging_dir="$STAGING_DIR"
 
-  if ! $DRY_RUN; then ensure_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$sudo_rsync" "$remote_user"; fi
-  rsync_deploy "$staging_dir" "$host" "$remote_dir" "$port" "$ssh_opts" "$rsync_opts" "$sudo_rsync" "$remote_user"
+  if ! $DRY_RUN; then ensure_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$sudo_rsync" "$remote_user" || return 1; fi
+  rsync_deploy "$staging_dir" "$host" "$remote_dir" "$port" "$ssh_opts" "$rsync_opts" "$sudo_rsync" "$remote_user" || return 1
 
   if ! $DRY_RUN; then
-    if [[ -n "$owner" ]]; then chown_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$owner" "$sudo_rsync" "$files_str"; fi
-    if [[ -n "$dir_mode" ]]; then chmod_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$dir_mode"; fi
-    if [[ -n "$post_deploy" ]]; then run_post_deploy "$host" "$port" "$ssh_opts" "$remote_dir" "$post_deploy"; fi
+    if [[ -n "$owner" ]]; then chown_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$owner" "$sudo_rsync" "$files_str" || return 1; fi
+    if [[ -n "$dir_mode" ]]; then chmod_dir "$host" "$port" "$ssh_opts" "$remote_dir" "$dir_mode" || return 1; fi
+    if [[ -n "$post_deploy" ]]; then run_post_deploy "$host" "$port" "$ssh_opts" "$remote_dir" "$post_deploy" || return 1; fi
   fi
 
   if $DRY_RUN; then
@@ -576,12 +578,23 @@ deploy_corgi_by_name() {
   service_name=$(jq -r '.serviceName // empty' <<< "$corgi_json")
   restart_mode=$(jq -r '.restartMode // "restart"' <<< "$corgi_json")
   use_sudo=$(jq -r '.useSudo // true' <<< "$corgi_json")
+  local platform
+  platform=$(jq -r '.platform // "linux"' <<< "$corgi_json")
   if [[ "$use_sudo" == "false" ]]; then sudo_rsync="false"; fi
   if [[ -z "$owner" && -n "$remote_user" && -n "$remote_group" ]]; then
     owner="${remote_user}:${remote_group}"
   fi
   if [[ -z "$post_deploy" && -n "$service_name" && "$restart_mode" != "none" ]]; then
-    if [[ "$use_sudo" == "false" ]]; then
+    if [[ "$platform" == "freebsd" ]]; then
+      # rc.d: the "one" prefix works even while <name>_enable is NO (before enrollment).
+      local rc_verb="onerestart"
+      [[ "$restart_mode" == "reload" ]] && rc_verb="onereload"
+      if [[ "$use_sudo" == "false" ]]; then
+        post_deploy="service '$service_name' $rc_verb"
+      else
+        post_deploy="sudo service '$service_name' $rc_verb"
+      fi
+    elif [[ "$use_sudo" == "false" ]]; then
       post_deploy="systemctl $restart_mode '$service_name'"
     else
       post_deploy="sudo systemctl $restart_mode '$service_name'"
@@ -1183,10 +1196,199 @@ EOF
   echo "[setup]   wrote $unit_path"
 }
 
+# ---------------------------------------------------------------------------
+# FreeBSD / OPNsense corgi setup ("platform": "freebsd" in the corgi entry)
+#
+# Everything that needs root runs as ONE idempotent sh script under a single
+# `sudo sh` (so the operator types the sudo password once). It is sent as a
+# base64 argument so the ssh session keeps its tty for the password prompt.
+# Re-running it is safe and repairs a half-finished setup.
+# ---------------------------------------------------------------------------
+
+FREEBSD_SETUP_TEMPLATE=$(cat <<'EOS'
+set -eu
+[ "$(uname -s)" = FreeBSD ] || { echo "[box] not FreeBSD, aborting" >&2; exit 1; }
+DIR='@DIR@'
+BASE='@BASE@'
+SVC_UID=@UID@
+SVC_GID=@GID@
+DEPLOY_USER="${SUDO_USER:-}"
+
+echo "[box] rsync (needed for deploys)"
+if [ ! -x /usr/local/bin/rsync ]; then pkg install -y rsync; fi
+
+echo "[box] service account"
+if ! pw groupshow corgi >/dev/null 2>&1; then pw groupadd corgi -g "$SVC_GID"; fi
+if ! pw usershow corgi >/dev/null 2>&1; then
+  pw useradd corgi -u "$SVC_UID" -g corgi -s /usr/sbin/nologin -d /nonexistent -c 'Credo corgi agent'
+fi
+CUID=$(id -u corgi)
+if [ "$CUID" -ge 2000 ] 2>/dev/null; then
+  echo "[box] note: corgi has uid $CUID (2000+): OPNsense keeps it only if it is in config.xml (GUI-created user)"
+else
+  echo "[box] corgi uid $CUID (<2000): OPNsense account sync leaves it alone; recreate by hand after a reinstall"
+fi
+
+echo "[box] directories"
+mkdir -p "$DIR/store/archive" "$DIR/store/live" "$DIR/store/pending"
+chown corgi:corgi "$DIR" "$DIR/store" "$DIR/store/archive" "$DIR/store/live" "$DIR/store/pending"
+chmod 755 "$DIR" "$DIR/store/archive" "$DIR/store/pending"
+chmod 750 "$DIR/store" "$DIR/store/live"
+
+if [ -n '@CA_B64@' ]; then
+  echo "[box] CA trust bundle"
+  echo '@CA_B64@' | b64decode -r > "$BASE/credo-catrust.pem"
+  chown corgi:corgi "$BASE/credo-catrust.pem"
+  chmod 644 "$BASE/credo-catrust.pem"
+fi
+
+if [ ! -f "$BASE/vars.json" ]; then
+  echo "[box] vars.json"
+  cat > "$BASE/vars.json" <<'VARS'
+{
+  "vars": {
+    "credoRoot": "@BASE@",
+    "caTrustPath": "${credoRoot}/credo-catrust.pem",
+    "corgiRoot": "${credoRoot}/corgi",
+    "corgiStore": "${corgiRoot}/store/live"
+  }
+}
+VARS
+  chown corgi:corgi "$BASE/vars.json"
+  chmod 644 "$BASE/vars.json"
+fi
+
+if [ -n '@CFG_B64@' ] && [ ! -f "$DIR/corgi.config.json" ]; then
+  echo "[box] initial corgi.config.json"
+  echo '@CFG_B64@' | b64decode -r > "$DIR/corgi.config.json"
+  chown corgi:corgi "$DIR/corgi.config.json"
+  chmod 644 "$DIR/corgi.config.json"
+fi
+
+echo "[box] rc.d service"
+cat > /usr/local/etc/rc.d/corgi <<'RCD'
+#!/bin/sh
+# PROVIDE: corgi
+# REQUIRE: NETWORKING
+# KEYWORD: shutdown
+# Managed by credo scripts/install setup.
+. /etc/rc.subr
+name="corgi"
+rcvar="corgi_enable"
+pidfile="/var/run/corgi_daemon.pid"
+command="/usr/sbin/daemon"
+command_args="-f -u corgi -P ${pidfile} -o /var/log/corgi.log -- @DIR@/corgi server start"
+corgi_chdir="@DIR@"
+load_rc_config $name
+: ${corgi_enable:="NO"}
+run_rc_command "$1"
+RCD
+chmod 555 /usr/local/etc/rc.d/corgi
+mkdir -p /etc/rc.conf.d
+if [ ! -f /etc/rc.conf.d/corgi ]; then echo 'corgi_enable="NO"' > /etc/rc.conf.d/corgi; fi
+
+if [ -n "$DEPLOY_USER" ] && [ "$DEPLOY_USER" != root ]; then
+  echo "[box] sudoers drop-in for $DEPLOY_USER"
+  tmp=$(mktemp /tmp/credo-sudoers.XXXXXX)
+  cat > "$tmp" <<SUDOERS
+# Managed by credo scripts/install setup: lets $DEPLOY_USER deploy the corgi agent without a password.
+$DEPLOY_USER ALL=(corgi) NOPASSWD: /usr/local/bin/rsync
+$DEPLOY_USER ALL=(root) NOPASSWD: /usr/sbin/service corgi *
+$DEPLOY_USER ALL=(root) NOPASSWD: /usr/bin/tee $DIR/corgi.config.json
+SUDOERS
+  if visudo -cf "$tmp" >/dev/null; then
+    install -m 0440 -o root -g wheel "$tmp" /usr/local/etc/sudoers.d/credo-corgi
+  else
+    echo "[box] sudoers syntax check failed; not installed" >&2
+  fi
+  rm -f "$tmp"
+fi
+
+echo "[box] done"
+EOS
+)
+
+run_remote_root_script() {
+  # Runs a sh script as root on a remote host with one interactive sudo prompt.
+  local host="$1" port="$2" ssh_opts="$3" script="$4"
+  local b64
+  b64=$(printf '%s\n' "$script" | base64 | tr -d '\n')
+  local cmd="sh -c 'f=\$(mktemp /tmp/credo-setup.XXXXXX); echo $b64 | b64decode -r > \$f; sudo sh \$f; rc=\$?; rm -f \$f; exit \$rc'"
+  # shellcheck disable=SC2086
+  ssh -t -p "$port" $ssh_opts "$host" "$cmd"
+}
+
+run_setup_one_corgi_freebsd() {
+  local name="$1" host="$2" port="$3" ssh_opts="$4" remote_dir="$5"
+  local entry svc_uid svc_gid init_cfg base_dir
+  entry=$(jq -c --arg n "$name" '.corgis[] | select(.name == $n)' "$CONFIG_PATH")
+  svc_uid=$(jq -r '.serviceUid // 1010' <<< "$entry")
+  svc_gid=$(jq -r '.serviceGid // .serviceUid // 1010' <<< "$entry")
+  init_cfg=$(jq -r '.initialConfig // empty' <<< "$entry")
+  base_dir="$(dirname "$remote_dir")"
+
+  local ca_b64="" cfg_b64="" local_ca_cert
+  local_ca_cert=$(jq -r '.localCaTrustPath // empty' "$CONFIG_PATH")
+  if [[ -n "$local_ca_cert" && -f "$local_ca_cert" ]]; then
+    ca_b64=$(base64 < "$local_ca_cert" | tr -d '\n')
+  else
+    echo "[setup] WARNING: localCaTrustPath missing or not a file; CA cert will not be installed" >&2
+  fi
+  if [[ -n "$init_cfg" ]]; then
+    [[ "$init_cfg" != /* ]] && init_cfg="$(dirname "$CONFIG_PATH")/$init_cfg"
+    if [[ -f "$init_cfg" ]]; then
+      cfg_b64=$(base64 < "$init_cfg" | tr -d '\n')
+    else
+      echo "[setup] WARNING: initialConfig not found: $init_cfg" >&2
+    fi
+  fi
+
+  local script="$FREEBSD_SETUP_TEMPLATE"
+  script="${script//@DIR@/$remote_dir}"
+  script="${script//@BASE@/$base_dir}"
+  script="${script//@UID@/$svc_uid}"
+  script="${script//@GID@/$svc_gid}"
+  script="${script//@CA_B64@/$ca_b64}"
+  script="${script//@CFG_B64@/$cfg_b64}"
+
+  echo ""
+  echo "================================================================"
+  printf "  credo install setup — corgi: %s (FreeBSD / OPNsense)\n" "$name"
+  printf "  Host    : %s\n" "$host"
+  printf "  Dir     : %s\n" "$remote_dir"
+  printf "  Account : corgi (uid %s, gid %s), nologin\n" "$svc_uid" "$svc_gid"
+  $SETUP_DRY_RUN && echo "  Mode    : DRY RUN"
+  echo "================================================================"
+  echo ""
+
+  if $SETUP_DRY_RUN; then
+    echo "[setup] DRY RUN: would run this as root on $host (CA and config shown as base64 lengths):"
+    printf '%s\n' "$script" | sed -E "s/[A-Za-z0-9+\/=]{80,}/<base64 ${#ca_b64}\/${#cfg_b64} chars>/"
+    return 0
+  fi
+  echo "[setup] You will be asked for your sudo password on $host (once)."
+  run_remote_root_script "$host" "$port" "$ssh_opts" "$script"
+
+  echo ""
+  echo "================================================================"
+  echo "  Corgi $name box setup complete (service is NOT enabled or started)."
+  echo "  Next: scripts/install corgi:$name   — build and deploy the binary"
+  echo "  Then enroll it (docs/deploy/freebsd-opnsense.md), and enable at boot with:"
+  echo "    sudo sh -c 'echo corgi_enable=\\\"YES\\\" > /etc/rc.conf.d/corgi'"
+  echo "================================================================"
+}
+
 run_setup_one_corgi() {
   # Full setup for one corgi node: users/groups, corgi dir, cert store, systemd unit.
   # Called by run_setup for each corgi entry and by run_setup_corgi_by_name for targeted setup.
   local name="$1" host="$2" port="$3" ssh_opts="$4" remote_dir="$5"
+
+  local platform
+  platform=$(jq -r --arg n "$name" '.corgis[] | select(.name == $n) | .platform // "linux"' "$CONFIG_PATH")
+  if [[ "$platform" == "freebsd" ]]; then
+    run_setup_one_corgi_freebsd "$name" "$host" "$port" "$ssh_opts" "$remote_dir"
+    return
+  fi
 
   # Set SETUP_SUDO based on the useSudo field for this corgi entry.
   local use_sudo
@@ -1450,6 +1652,12 @@ Config:
     sudoRsync      true — use sudo on the remote for mkdir and rsync (needed when target dir is owned by a different user)
     remoteUser     service user on remote, e.g. "shepherd" — used with sudoRsync for "sudo -u <user> rsync"
     remoteGroup    service group on remote, e.g. "shepherd" — combined with remoteUser to auto-set owner
+
+  Corgi-only fields for FreeBSD / OPNsense targets (see docs/deploy/freebsd-opnsense.md):
+    platform       "linux" (default) or "freebsd": setup writes an rc.d script, uses pw and sudoers.d,
+                   and serviceName restarts use "service <name> onerestart" instead of systemctl
+    serviceUid     uid/gid for the corgi account created by setup, default 1010 (keep it below 2000)
+    initialConfig  path (relative to the config file) of a corgi.config.json to install if none exists yet
 EOF
 }
 

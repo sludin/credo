@@ -1,5 +1,7 @@
 # Manual Corgi Node Setup
 
+> **FreeBSD / OPNsense:** `scripts/install` handles these targets directly with `"platform": "freebsd"`; see [freebsd-opnsense.md](freebsd-opnsense.md).
+
 `scripts/install setup` and `scripts/install corgi:<name>` are designed for Linux targets
 (systemd, `useradd`/`groupadd`, standard GNU coreutils). For non-Linux targets — embedded
 systems, routers, OpenWrt — these steps must be performed by hand. This document lists the
