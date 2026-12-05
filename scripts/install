@@ -86,10 +86,12 @@ ensure_dir() {
     # Create with root sudo, then hand ownership to remote_user so rsync can write.
     # Using sudo -u <user> mkdir would fail: the service user can't create /var/apps/credo.
     # Skipped when the directory already exists (scripts/install setup creates it), so a
-    # target without passwordless sudo for mkdir/chown (OPNsense) still deploys.
+    # target without passwordless sudo for mkdir/chown (OPNsense) still deploys. Wrapped in
+    # `sh -c` because the remote login shell may be csh (OPNsense root/admin), which cannot
+    # parse `{ ...; }` grouping.
     if [[ -n "$remote_user" ]]; then
       run_cmd "$host" "$port" "$ssh_opts" \
-        "test -d '$dir' || { sudo mkdir -p '$dir' && sudo chown '$remote_user' '$dir'; }" || {
+        "sh -c \"test -d '$dir' || { sudo mkdir -p '$dir' && sudo chown '$remote_user' '$dir'; }\"" || {
         echo "[install] ERROR: could not create $dir on $host." >&2
         echo "[install] If service users don't exist yet, run: scripts/install setup" >&2
         return 1
