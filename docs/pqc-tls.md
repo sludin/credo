@@ -44,7 +44,10 @@ The dashboard (Node) logs its **outbound** connections only: Node implements
 `getEphemeralKeyInfo()` for client sockets, so the key exchange of an accepted connection cannot
 be observed there (a startup line says so). `require` still works on its listener, because it
 restricts the handshake itself. A Node version that cannot name hybrid groups says so once per
-peer; Node 26 names them. Resumed sessions negotiate nothing new and log nothing.
+peer; Node 26 names them for ordinary connections, but not when a client certificate is
+presented, so the dashboard's mTLS connection to Shepherd logs "cannot confirm". The authoritative
+record is the *peer's* inbound log line: Shepherd logs `direction=inbound peer=<dashboard host>` with the
+negotiated group. Resumed sessions negotiate nothing new and log nothing.
 
 ## Rolling out `require`
 
