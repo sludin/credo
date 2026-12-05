@@ -158,7 +158,6 @@ fn build_instant_acme_client(
     config: &AcmeCaConfig,
     identity_override: Option<(&[u8], &[u8])>,
 ) -> Result<Box<dyn instant_acme::HttpClient>> {
-    use rustls::ClientConfig;
     use rustls_pemfile::certs as parse_certs;
     use rustls_pemfile::private_key as parse_key;
 
@@ -225,15 +224,17 @@ fn build_instant_acme_client(
             .context("Parsing ACME client key")?
             .ok_or_else(|| anyhow::anyhow!("No private key found in client key PEM"))?;
 
-        ClientConfig::builder()
+        credo_lib::pqc::client_builder(config.pqc_exempt)?
             .with_root_certificates(root_store)
             .with_client_auth_cert(chain, key)
             .context("Building rustls client config with mTLS")?
     } else {
-        ClientConfig::builder()
+        credo_lib::pqc::client_builder(config.pqc_exempt)?
             .with_root_certificates(root_store)
             .with_no_client_auth()
     };
+    let mut tls_config = tls_config;
+    credo_lib::pqc::observe(&mut tls_config, config.pqc_exempt);
 
     let https = hyper_rustls::HttpsConnectorBuilder::new()
         .with_tls_config(tls_config)

@@ -347,7 +347,7 @@ async fn poll_flock(state: &AppState, node: &CorgiNodeConfig) -> CorgiStatus {
             CorgiStatus::Reachable
         }
         Err(e) => {
-            tracing::warn!(corgi = %node.name, error = %e, "Corgi flock poll failed");
+            tracing::warn!(corgi = %node.name, error = %credo_lib::pqc::describe(e.as_ref()), "Corgi flock poll failed");
             let mut cs = state.corgi_state.write().await;
             let entry = cs
                 .entry(node.name.clone())

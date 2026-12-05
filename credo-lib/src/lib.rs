@@ -8,6 +8,7 @@ pub mod log_query;
 pub mod pid;
 pub mod rotating_log;
 pub mod timing;
+pub mod pqc;
 pub mod tls;
 pub mod types;
 

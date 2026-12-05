@@ -43,6 +43,7 @@ fn make_config(dir: &TempDir) -> corgi::config::CorgiConfig {
         default_hooks: vec![],
         log_hook_output: false,
         log_level: LogLevel::Warn,
+        pqc_mode: credo_lib::pqc::PqcMode::default(),
         logging: credo_lib::LoggingConfig::default(),
         auth: AuthConfig {
             mode: AuthMode::Mtls,

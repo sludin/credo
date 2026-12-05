@@ -96,6 +96,10 @@ Config files live in the Dashboard working directory (commonly `/var/apps/dashbo
 
 ---
 
+## Post-quantum TLS
+
+All services accept `pqcMode` (`"prefer"` by default, or `"require"`). See [pqc-tls.md](pqc-tls.md).
+
 ## Shared CA trust bundle
 
 All four services need a CA trust bundle to verify the certificates issued by Vigil. This file is not service-specific — it is the same across the entire deployment.

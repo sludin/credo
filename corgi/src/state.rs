@@ -48,7 +48,11 @@ impl AppState {
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!(error=%e, "mTLS client build failed at startup; using plain client (expected before bootstrap)");
-                reqwest::Client::builder().use_rustls_tls().build()?
+                reqwest::Client::builder()
+                    .use_preconfigured_tls(credo_lib::pqc::client_config(
+                        &credo_lib::pqc::ClientTls::default(),
+                    )?)
+                    .build()?
             }
         };
         Ok(Self {

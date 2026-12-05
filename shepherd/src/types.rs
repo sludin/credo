@@ -112,6 +112,8 @@ pub struct AcmeCaConfig {
     /// `None` = auto-detect from the CA's directory (default).
     /// `Some(false)` = force off. `Some(true)` = require (error if the CA doesn't advertise it).
     pub ari_enabled: Option<bool>,
+    /// The CA is outside our control; its classical key exchange is expected (see `pqcMode`).
+    pub pqc_exempt: bool,
     /// Fraction of a cert's observed total lifetime remaining that triggers renewal when
     /// ARI is absent or disabled. E.g. `0.30` renews once 30% of the lifetime remains.
     pub renew_at_percent_remaining: Option<f64>,

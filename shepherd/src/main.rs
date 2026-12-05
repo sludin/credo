@@ -508,10 +508,13 @@ fn build_shepherd_plain_client(
         .unwrap_or(&config.tls.client_ca_path);
     let ca_pem = std::fs::read(ca_path)
         .with_context(|| format!("Reading CA bundle: {}", ca_path.display()))?;
-    let ca_cert = reqwest::Certificate::from_pem(&ca_pem).context("Parsing CA cert")?;
+    let tls = credo_lib::pqc::ClientTls {
+        extra_roots_pem: vec![ca_pem],
+        ..Default::default()
+    };
     let host = config.common_name.as_deref().unwrap_or("localhost");
     reqwest::Client::builder()
-        .add_root_certificate(ca_cert)
+        .use_preconfigured_tls(credo_lib::pqc::client_config(&tls)?)
         .resolve(
             host,
             format!("127.0.0.1:{}", config.dashboard_port).parse()?,
@@ -533,17 +536,19 @@ fn build_shepherd_mtls_client(
         .unwrap_or(&config.tls.client_ca_path);
     let ca_pem = std::fs::read(ca_path)
         .with_context(|| format!("Reading CA bundle: {}", ca_path.display()))?;
-    let ca_cert = reqwest::Certificate::from_pem(&ca_pem).context("Parsing CA cert")?;
     let mut identity_pem =
         std::fs::read(cert_path).with_context(|| format!("Reading admin cert: {cert_path}"))?;
     identity_pem.extend_from_slice(
         &std::fs::read(key_path).with_context(|| format!("Reading admin key: {key_path}"))?,
     );
-    let identity = reqwest::Identity::from_pem(&identity_pem).context("Building mTLS identity")?;
+    let tls = credo_lib::pqc::ClientTls {
+        identity_pem: Some(identity_pem),
+        extra_roots_pem: vec![ca_pem],
+        ..Default::default()
+    };
     let host = config.common_name.as_deref().unwrap_or("localhost");
     reqwest::Client::builder()
-        .identity(identity)
-        .add_root_certificate(ca_cert)
+        .use_preconfigured_tls(credo_lib::pqc::client_config(&tls)?)
         .resolve(
             host,
             format!("127.0.0.1:{}", config.dashboard_port).parse()?,
@@ -581,10 +586,12 @@ async fn cmd_bootstrap_server_start(vigil_secret: &str) -> Result<()> {
         .unwrap_or(&config.tls.client_ca_path);
     let vigil_ca_pem = std::fs::read(vigil_ca_path)
         .with_context(|| format!("Reading Vigil CA: {}", vigil_ca_path.display()))?;
-    let vigil_ca_cert =
-        reqwest::Certificate::from_pem(&vigil_ca_pem).context("Parsing Vigil CA cert")?;
+    let vigil_tls = credo_lib::pqc::ClientTls {
+        extra_roots_pem: vec![vigil_ca_pem],
+        ..Default::default()
+    };
     let plain_client = reqwest::Client::builder()
-        .add_root_certificate(vigil_ca_cert)
+        .use_preconfigured_tls(credo_lib::pqc::client_config(&vigil_tls)?)
         .timeout(std::time::Duration::from_secs(30))
         .build()
         .context("Building plain Vigil client")?;

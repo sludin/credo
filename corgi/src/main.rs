@@ -322,7 +322,10 @@ async fn cmd_check_config() -> Result<()> {
 
     println!("Checking Shepherd connectivity...");
     let client = reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
+        .use_preconfigured_tls(credo_lib::pqc::client_config(&credo_lib::pqc::ClientTls {
+            insecure_skip_verify: true,
+            ..Default::default()
+        })?)
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
 

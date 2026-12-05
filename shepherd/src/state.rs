@@ -219,27 +219,29 @@ fn build_vigil_client(
         v
     };
 
-    let identity = reqwest::Identity::from_pem(&identity_pem)
-        .map_err(|e| anyhow::anyhow!("Building Vigil mTLS identity: {}", e))?;
-
-    let mut builder = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .identity(identity);
-
+    let mut tls = credo_lib::pqc::ClientTls {
+        identity_pem: Some(identity_pem),
+        ..Default::default()
+    };
     if insecure {
-        builder = builder.danger_accept_invalid_certs(true);
+        tls.insecure_skip_verify = true;
     } else {
         let ca_path = vigil_ca
             .and_then(|ca| ca.config.tls.as_ref()?.ca_path.clone())
             .unwrap_or_else(|| config.tls.client_ca_path.clone());
-        let ca_pem = std::fs::read(&ca_path)
-            .map_err(|e| anyhow::anyhow!("Reading Vigil CA cert {}: {}", ca_path.display(), e))?;
-        let ca_cert = reqwest::Certificate::from_pem(&ca_pem)
-            .map_err(|e| anyhow::anyhow!("Parsing Vigil CA cert: {}", e))?;
-        builder = builder.add_root_certificate(ca_cert);
+        tls.extra_roots_pem.push(
+            std::fs::read(&ca_path).map_err(|e| {
+                anyhow::anyhow!("Reading Vigil CA cert {}: {}", ca_path.display(), e)
+            })?,
+        );
     }
 
-    builder
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .use_preconfigured_tls(
+            credo_lib::pqc::client_config(&tls)
+                .map_err(|e| anyhow::anyhow!("Building Vigil TLS config: {:#}", e))?,
+        )
         .build()
         .map_err(|e| anyhow::anyhow!("Building Vigil HTTP client: {}", e))
 }

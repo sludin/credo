@@ -170,6 +170,8 @@ pub struct CorgiConfig {
     pub service_hooks: HashMap<String, ServiceHookDef>,
     pub default_hooks: Vec<HookRef>,
     pub log_level: credo_lib::LogLevel,
+    /// Post-quantum TLS policy for every connection this process makes or accepts.
+    pub pqc_mode: credo_lib::pqc::PqcMode,
     pub logging: credo_lib::LoggingConfig,
     /// From `logging.hookOutput`. Log a successful hook's stdout/stderr at
     /// INFO. A failed hook's output is always logged at ERROR regardless of
@@ -278,6 +280,8 @@ struct RawConfig {
 
     #[serde(rename = "logLevel")]
     log_level: Option<String>,
+    #[serde(rename = "pqcMode")]
+    pqc_mode: Option<credo_lib::pqc::PqcMode>,
     // Kept as a raw Value (not credo_lib::LoggingConfig directly) so we can
     // also pull the corgi-only `hookOutput` field out of the same object —
     // LoggingConfig itself is shared across services and has no hook concept.
@@ -931,6 +935,8 @@ pub fn load_config() -> Result<CorgiConfig> {
         raw.log_level.as_deref().unwrap_or("info"),
     );
     let log_level = credo_lib::LogLevel::from_str(&log_level_str);
+    let pqc_mode = raw.pqc_mode.unwrap_or_default();
+    credo_lib::pqc::set_default_mode(pqc_mode);
 
     let log_hook_output = raw
         .logging
@@ -1033,6 +1039,7 @@ pub fn load_config() -> Result<CorgiConfig> {
         service_hooks,
         default_hooks,
         log_level,
+        pqc_mode,
         logging,
         log_hook_output,
         auth: AuthConfig { mode: auth_mode },

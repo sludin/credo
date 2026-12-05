@@ -479,7 +479,6 @@ fn node_identity_entry(config: &CorgiConfig) -> crate::config::FlockEntry {
 }
 
 fn build_ephemeral_tls(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::ServerConfig>> {
-    use rustls::ServerConfig;
     credo_lib::tls::install_crypto_provider();
     let certs = rustls_pemfile::certs(&mut std::io::BufReader::new(cert_pem.as_bytes()))
         .collect::<Result<Vec<_>, _>>()
@@ -487,7 +486,7 @@ fn build_ephemeral_tls(cert_pem: &str, key_pem: &str) -> Result<Arc<rustls::Serv
     let key = rustls_pemfile::private_key(&mut std::io::BufReader::new(key_pem.as_bytes()))
         .context("Parsing bootstrap key")?
         .ok_or_else(|| anyhow::anyhow!("No key found in bootstrap key PEM"))?;
-    let config = ServerConfig::builder()
+    let config = credo_lib::pqc::server_config_builder()
         .with_no_client_auth()
         .with_single_cert(certs, key)
         .context("Building bootstrap TLS config")?;

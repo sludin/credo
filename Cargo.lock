@@ -510,6 +510,7 @@ dependencies = [
  "nix",
  "pem",
  "rand 0.8.6",
+ "rcgen",
  "reqwest",
  "rustls",
  "rustls-pemfile",
@@ -524,6 +525,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "webpki-roots",
  "x509-parser",
 ]
 

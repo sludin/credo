@@ -105,24 +105,26 @@ fn build_client(
         cert
     };
 
-    let identity =
-        reqwest::Identity::from_pem(&identity_pem).context("Building mTLS client identity")?;
-
-    let mut builder = reqwest::ClientBuilder::new()
-        .identity(identity)
-        .timeout(std::time::Duration::from_secs(30));
-
+    let mut tls = credo_lib::pqc::ClientTls {
+        identity_pem: Some(identity_pem),
+        ..Default::default()
+    };
     if node.insecure_skip_verify {
-        builder = builder.danger_accept_invalid_certs(true);
+        tls.insecure_skip_verify = true;
     } else if let Some(ca_path) = &node.mtls.ca_path {
-        let ca_bytes = std::fs::read(ca_path)
-            .with_context(|| format!("Reading corgi CA: {}", ca_path.display()))?;
-        let ca =
-            reqwest::Certificate::from_pem(&ca_bytes).context("Parsing corgi CA certificate")?;
-        builder = builder.add_root_certificate(ca);
+        tls.extra_roots_pem.push(
+            std::fs::read(ca_path)
+                .with_context(|| format!("Reading corgi CA: {}", ca_path.display()))?,
+        );
     }
 
-    builder.build().context("Building corgi HTTP client")
+    reqwest::ClientBuilder::new()
+        .use_preconfigured_tls(
+            credo_lib::pqc::client_config(&tls).context("Building corgi mTLS client config")?,
+        )
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .context("Building corgi HTTP client")
 }
 
 async fn get_or_create(

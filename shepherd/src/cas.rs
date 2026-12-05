@@ -51,6 +51,9 @@ struct RawAcmeConfig {
     rate_limits: Option<RawRateLimits>,
     ari_enabled: Option<bool>,
     renew_at_percent_remaining: Option<f64>,
+    /// Peer is outside our control, so a classical key exchange is expected and does not
+    /// trip `pqcMode: require`. Defaults to true for every CA except our own Vigil.
+    pqc_exempt: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -253,6 +256,7 @@ fn parse_ca_entry(name: &str, entry: RawCaEntry, base: &Path) -> Result<CaConfig
         );
     }
 
+    let entry_provider = entry.provider.clone();
     let raw: RawAcmeConfig = serde_json::from_value(entry.config)
         .with_context(|| format!("Parsing ACME config for CA '{name}'"))?;
 
@@ -358,6 +362,7 @@ fn parse_ca_entry(name: &str, entry: RawCaEntry, base: &Path) -> Result<CaConfig
             tls,
             insecure_skip_verify: raw.insecure_skip_verify.unwrap_or(false),
             ari_enabled: raw.ari_enabled,
+            pqc_exempt: raw.pqc_exempt.unwrap_or(entry_provider != "vigil"),
             renew_at_percent_remaining: raw.renew_at_percent_remaining,
             rate_limits: raw.rate_limits.map(|rl| crate::types::CaRateLimits {
                 certificates_per_domain: rl.certificates_per_domain.map(|l| {

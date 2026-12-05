@@ -51,6 +51,8 @@ pub struct VigilConfig {
     pub common_name: String,
     pub tls: TlsConfig,
     pub log_level: credo_lib::LogLevel,
+    /// Post-quantum TLS policy for every connection this process makes or accepts.
+    pub pqc_mode: credo_lib::pqc::PqcMode,
     pub logging: credo_lib::LoggingConfig,
     pub rbac_identities: Vec<RbacIdentityConfig>,
     pub issuance_policy: IssuancePolicyConfig,
@@ -128,6 +130,7 @@ struct RawConfig {
     tls: Option<RawTlsBlock>,
     log_level: Option<String>,
     logging: Option<credo_lib::LoggingConfig>,
+    pqc_mode: Option<credo_lib::pqc::PqcMode>,
     rbac_identities: Option<Vec<RawRbacIdentity>>,
     issuance_policy: Option<RawIssuancePolicy>,
     allow_none_validation: Option<bool>,
@@ -268,6 +271,8 @@ pub fn load_config() -> Result<VigilConfig> {
 
     let log_level =
         credo_lib::LogLevel::from_str(raw.log_level.as_deref().unwrap_or("info").trim());
+    let pqc_mode = raw.pqc_mode.unwrap_or_default();
+    credo_lib::pqc::set_default_mode(pqc_mode);
     let logging = raw.logging.unwrap_or_default();
 
     // Apply env-var overrides for CA paths (set by run-with-config-ca.sh)
@@ -299,6 +304,7 @@ pub fn load_config() -> Result<VigilConfig> {
         common_name: raw.common_name.unwrap_or_default(),
         tls,
         log_level,
+        pqc_mode,
         logging,
         rbac_identities,
         issuance_policy: policy,

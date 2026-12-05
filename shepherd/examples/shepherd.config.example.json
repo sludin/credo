@@ -35,6 +35,7 @@
   "renewBeforeDays":                 7,
 
   "logLevel": "info",
+  "pqcMode": "prefer",
 
   "_logging": "Opt-in rotating log file + live tail for the /admin/logs endpoint; omit entirely for stdout-only (current behavior)",
   "logging": {

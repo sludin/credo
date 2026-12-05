@@ -167,6 +167,7 @@ pub fn build_vigil_config(tmp: &Path) -> VigilConfig {
             client_ca_path: crate::fixtures::catrust_pem(),
         },
         log_level: LogLevel::Warn,
+        pqc_mode: credo_lib::pqc::PqcMode::default(),
         logging: credo_lib::LoggingConfig::default(),
         rbac_identities: vec![],
         issuance_policy: IssuancePolicyConfig {

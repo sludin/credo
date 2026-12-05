@@ -295,7 +295,7 @@ pub async fn run_sync_loop(state: AppState) {
         match reconcile_once(&state).await {
             Ok(()) => {}
             Err(e) => {
-                tracing::warn!(error = %e, "Shepherd sync failed; continuing with cached state");
+                tracing::warn!(error = %credo_lib::pqc::describe(e.as_ref()), "Shepherd sync failed; continuing with cached state");
 
                 // Warn if state is stale
                 let last = *state.last_sync_at.read().await;

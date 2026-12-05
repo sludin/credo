@@ -415,10 +415,11 @@ fn build_corgi_bootstrap_client(expected_fingerprint: &str) -> anyhow::Result<re
     let verifier = std::sync::Arc::new(FingerprintVerifier {
         expected_hex: normalized,
     });
-    let tls = rustls::ClientConfig::builder()
+    let mut tls = credo_lib::pqc::client_builder(false)?
         .dangerous()
         .with_custom_certificate_verifier(verifier)
         .with_no_client_auth();
+    credo_lib::pqc::observe(&mut tls, false);
     reqwest::ClientBuilder::new()
         .use_preconfigured_tls(tls)
         .timeout(std::time::Duration::from_secs(30))

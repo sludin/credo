@@ -7,17 +7,14 @@ use crate::types::{AssignmentsResponse, ShepherdCertResponse};
 
 /// Build a reqwest client configured for mTLS to Shepherd.
 pub fn build_shepherd_client(config: &CorgiConfig) -> Result<Client> {
-    let mut builder = Client::builder()
-        .use_rustls_tls()
-        .timeout(Duration::from_secs(15));
+    let mut tls = credo_lib::pqc::ClientTls::default();
 
     // Load CA cert for server verification
     if let Some(ca_path) = &config.mtls.ca_path {
-        let ca_pem = std::fs::read(ca_path)
-            .with_context(|| format!("Reading Shepherd CA: {}", ca_path.display()))?;
-        let ca_cert =
-            reqwest::tls::Certificate::from_pem(&ca_pem).context("Parsing Shepherd CA cert")?;
-        builder = builder.add_root_certificate(ca_cert);
+        tls.extra_roots_pem.push(
+            std::fs::read(ca_path)
+                .with_context(|| format!("Reading Shepherd CA: {}", ca_path.display()))?,
+        );
     } else {
         // No CA configured — skip server cert verification (mirrors Node.js rejectUnauthorized: false).
         // This disables MITM protection on every outbound call to Shepherd
@@ -26,21 +23,25 @@ pub fn build_shepherd_client(config: &CorgiConfig) -> Result<Client> {
         tracing::warn!(
             "mtls.caPath is not configured — TLS server certificate verification is DISABLED for all Shepherd connections. This is insecure outside of local development/testing."
         );
-        builder = builder.danger_accept_invalid_certs(true);
+        tls.insecure_skip_verify = true;
     }
 
-    // Load client cert + key for mTLS authentication
-    // reqwest::Identity::from_pem accepts a single PEM buffer with cert + key concatenated
+    // Load client cert + key for mTLS authentication (one PEM buffer, cert + key concatenated)
     let mut combined = std::fs::read(&config.mtls.cert_path)
         .with_context(|| format!("Reading mTLS cert: {}", config.mtls.cert_path.display()))?;
     let key_pem = std::fs::read(&config.mtls.key_path)
         .with_context(|| format!("Reading mTLS key: {}", config.mtls.key_path.display()))?;
     combined.extend_from_slice(&key_pem);
 
-    let identity = reqwest::Identity::from_pem(&combined).context("Building mTLS identity")?;
-    builder = builder.identity(identity);
+    tls.identity_pem = Some(combined);
 
-    builder.build().context("Building reqwest client")
+    Client::builder()
+        .use_preconfigured_tls(
+            credo_lib::pqc::client_config(&tls).context("Building Shepherd mTLS client config")?,
+        )
+        .timeout(Duration::from_secs(15))
+        .build()
+        .context("Building reqwest client")
 }
 
 pub struct ShepherdClient {
@@ -247,6 +248,7 @@ mod tests {
             default_hooks: vec![],
             log_hook_output: false,
             log_level: credo_lib::LogLevel::Warn,
+            pqc_mode: credo_lib::pqc::PqcMode::default(),
             logging: credo_lib::LoggingConfig::default(),
             auth: AuthConfig {
                 mode: AuthMode::Mtls,

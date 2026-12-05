@@ -43,6 +43,7 @@ fn signing_config(tmp: &TempDir) -> VigilConfig {
             client_ca_path: f.join("catrust.pem"),
         },
         log_level: LogLevel::Warn,
+        pqc_mode: credo_lib::pqc::PqcMode::default(),
         logging: credo_lib::LoggingConfig::default(),
         rbac_identities: vec![],
         issuance_policy: IssuancePolicyConfig {

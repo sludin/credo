@@ -187,6 +187,7 @@ fn build_shepherd_config(tmp: &Path) -> ShepherdConfig {
         renewal_jobs_dir: None,
         issuance_ledger_path: tmp.join("shepherd.issuance-log.json"),
         log_level: LogLevel::Warn,
+        pqc_mode: credo_lib::pqc::PqcMode::default(),
         logging: credo_lib::LoggingConfig::default(),
         dns_override: HashMap::new(),
         common_name: None,

@@ -49,6 +49,8 @@ pub struct ShepherdConfig {
 
     // Logging
     pub log_level: credo_lib::LogLevel,
+    /// Post-quantum TLS policy for every connection this process makes or accepts.
+    pub pqc_mode: credo_lib::pqc::PqcMode,
     pub logging: credo_lib::LoggingConfig,
 
     // DNS override for outbound Corgi connections.
@@ -123,6 +125,9 @@ struct RawShepherdConfig {
     // Logging
     log_level: Option<String>,
     logging: Option<credo_lib::LoggingConfig>,
+
+    // Post-quantum TLS policy: "prefer" (default) or "require"
+    pqc_mode: Option<credo_lib::pqc::PqcMode>,
 
     // DNS override
     dns_override: Option<HashMap<String, String>>,
@@ -264,6 +269,8 @@ fn build_config(
 
     // --- Log level ---
     let log_level = credo_lib::LogLevel::from_str(raw.log_level.as_deref().unwrap_or("info"));
+    let pqc_mode = raw.pqc_mode.unwrap_or_default();
+    credo_lib::pqc::set_default_mode(pqc_mode);
     let logging = raw.logging.unwrap_or_default();
 
     Ok(ShepherdConfig {
@@ -311,6 +318,7 @@ fn build_config(
             "shepherd.issuance-log.json",
         ),
         log_level,
+        pqc_mode,
         logging,
         dns_override: raw.dns_override.unwrap_or_default(),
         common_name: raw.common_name,

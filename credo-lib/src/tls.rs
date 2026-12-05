@@ -98,7 +98,7 @@ fn build_server_tls_inner(
     };
 
     Ok(Arc::new(
-        ServerConfig::builder()
+        crate::pqc::server_config_builder()
             .with_client_cert_verifier(client_verifier)
             .with_single_cert(certs, key)
             .context("Building TLS server config")?,
@@ -181,10 +181,11 @@ pub async fn serve_tls(
             let tls_stream = match acceptor.accept(tcp_stream).await {
                 Ok(s) => s,
                 Err(e) => {
-                    tracing::debug!(error = %e, peer = %peer_addr, "TLS handshake failed");
+                    crate::pqc::log_server_failure(&peer_addr.ip().to_string(), &e);
                     return;
                 }
             };
+            crate::pqc::log_server_handshake(&peer_addr.ip().to_string(), tls_stream.get_ref().1);
 
             let peer_cert = tls_stream
                 .get_ref()

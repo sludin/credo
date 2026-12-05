@@ -25,7 +25,14 @@ impl HeProvider {
     }
 
     async fn update(ddns_key: String, record_name: String, txt_value: String) -> Result<()> {
+        // dns.he.net is outside our control: it is still offered the hybrid group, but a
+        // classical fallback is expected and must not trip a future `require` mode.
+        let tls = credo_lib::pqc::ClientTls {
+            exempt: true,
+            ..Default::default()
+        };
         let client = reqwest::Client::builder()
+            .use_preconfigured_tls(credo_lib::pqc::client_config(&tls)?)
             .timeout(std::time::Duration::from_secs(15))
             .build()
             .context("Building HE DNS HTTP client")?;
