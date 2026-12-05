@@ -5,6 +5,8 @@
 
   "caPath": "/etc/credo/credo-catrust.pem",
 
+  "pqcMode": "prefer",
+
   "tls": {
     "certPath": "./certs/dashboard.example.com/fullchain.pem",
     "keyPath":  "./certs/dashboard.example.com/privkey.pem"

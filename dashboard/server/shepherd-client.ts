@@ -3,6 +3,7 @@ import https from 'https';
 import { X509Certificate } from 'crypto';
 import axios, { AxiosInstance } from 'axios';
 import type { DashboardConfig } from './config';
+import { pqcTlsOptions, reportKeyExchange } from './pqc';
 
 type ClientGroup = {
   api: AxiosInstance;
@@ -27,7 +28,20 @@ export function createShepherdClients(config: DashboardConfig): ClientGroup {
   const certFingerprint = new X509Certificate(certPem).fingerprint256.replace(/:/g, '').toLowerCase();
   const certIdentityUris = extractIdentityUris(certPem);
 
-  const agent = new https.Agent({
+  // Reports each new connection's negotiated key exchange (post-quantum, or a loud
+  // fallback warning), and in `require` mode restricts the handshake to X25519MLKEM768.
+  class PqcAgent extends https.Agent {
+    createConnection(options: any, callback?: any) {
+      const socket = (https.Agent.prototype as any).createConnection.call(this, options, callback);
+      socket.once('secureConnect', () => {
+        reportKeyExchange('outbound', String(options.servername || options.host || 'shepherd'), socket);
+      });
+      return socket;
+    }
+  }
+
+  const agent = new PqcAgent({
+    ...pqcTlsOptions(config.pqcMode),
     cert: certPem,
     key: fs.readFileSync(config.mtls.keyPath),
     ca: config.mtls.caPath ? fs.readFileSync(config.mtls.caPath) : undefined,

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { deepInterpolate, buildLookup, resolveIncludes } from './config-utils';
+import { parsePqcMode, type PqcMode } from './pqc';
 
 export type DashboardAuthConfig = {
   usersPath: string;
@@ -31,6 +32,8 @@ export type DashboardConfig = {
     caPath?: string;
     rejectUnauthorized: boolean;
   };
+  /** Post-quantum TLS policy: "prefer" (default) or "require". */
+  pqcMode: PqcMode;
   requestTimeoutSeconds: number;
   pollIntervalSeconds: number;
   dnsPollingIntervalSeconds: number;
@@ -55,6 +58,7 @@ type RawDashboardConfig = {
   baseDir?: unknown;
   shepherdApiUrl?: unknown;
   caPath?: unknown;
+  pqcMode?: unknown;
   tls?: {
     certPath?: unknown;
     keyPath?: unknown;
@@ -297,6 +301,7 @@ export function loadConfig(options?: { skipTlsCheck?: boolean }): DashboardConfi
       caPath: mtlsCaPath,
       rejectUnauthorized,
     },
+    pqcMode: parsePqcMode(process.env.DASHBOARD_PQC_MODE || raw.pqcMode),
     requestTimeoutSeconds,
     pollIntervalSeconds,
     dnsPollingIntervalSeconds,

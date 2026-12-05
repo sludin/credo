@@ -15,8 +15,15 @@ export interface SecureContextHolder {
  * rebind, no dropped connections. This is what a SIGHUP handler should call
  * once a renewed cert has landed on disk.
  */
-export function reloadTlsSecureContext(server: SecureContextHolder, certPath: string, keyPath: string): void {
+export function reloadTlsSecureContext(
+  server: SecureContextHolder,
+  certPath: string,
+  keyPath: string,
+  // setSecureContext builds a fresh context, so options set at createServer (such as the
+  // post-quantum key exchange restriction) must be passed again or they are lost on reload.
+  extra: SecureContextOptions = {},
+): void {
   const cert = fs.readFileSync(certPath);
   const key = fs.readFileSync(keyPath);
-  server.setSecureContext({ cert, key });
+  server.setSecureContext({ ...extra, cert, key });
 }

@@ -21,6 +21,7 @@ import { createLogsRouter } from './routes-logs';
 import { isValidHostname } from './dns-validate';
 import { isBlockedSsrfTarget } from './ssrf-guard';
 import { reloadTlsSecureContext } from './tls-reload';
+import { pqcTlsOptions, reportKeyExchange } from './pqc';
 
 type Assignment = {
   corgi: string;
@@ -981,12 +982,16 @@ async function main(): Promise<void> {
   }
 
   const tlsOptions: https.ServerOptions = {
+    ...pqcTlsOptions(config.pqcMode),
     cert: fs.readFileSync(config.tls.certPath),
     key: fs.readFileSync(config.tls.keyPath),
   };
   const server = https.createServer(tlsOptions, app);
   server.on('tlsClientError', (err) => {
     process.stderr.write(`[dashboard] TLS client error: ${err.message}\n`);
+  });
+  server.on('secureConnection', (socket) => {
+    reportKeyExchange('inbound', socket.remoteAddress ?? 'unknown', socket);
   });
 
   // Re-reads config (so a changed tls.certPath/keyPath is picked up too, not
@@ -996,7 +1001,7 @@ async function main(): Promise<void> {
   process.on('SIGHUP', () => {
     try {
       const freshConfig = loadConfig();
-      reloadTlsSecureContext(server, freshConfig.tls.certPath, freshConfig.tls.keyPath);
+      reloadTlsSecureContext(server, freshConfig.tls.certPath, freshConfig.tls.keyPath, pqcTlsOptions(freshConfig.pqcMode));
       process.stdout.write('[dashboard] SIGHUP received — reloaded TLS cert\n');
     } catch (err) {
       const message = err instanceof Error ? err.stack || err.message : String(err);
