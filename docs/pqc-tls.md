@@ -39,8 +39,12 @@ every 10 minutes if unchanged:
   connection errors that the services log.
 
 A TLS 1.2 connection logs no key exchange line (TLS 1.2 has no post-quantum group at all).
-On a dashboard running a Node version that cannot name hybrid groups, a line says so once per
-peer; Node 26 names them.
+
+The dashboard (Node) logs its **outbound** connections only: Node implements
+`getEphemeralKeyInfo()` for client sockets, so the key exchange of an accepted connection cannot
+be observed there (a startup line says so). `require` still works on its listener, because it
+restricts the handshake itself. A Node version that cannot name hybrid groups says so once per
+peer; Node 26 names them. Resumed sessions negotiate nothing new and log nothing.
 
 ## Rolling out `require`
 

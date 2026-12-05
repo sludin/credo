@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { parsePqcMode, pqcTlsOptions, reportKeyExchange, resetPqcLogState, isPqGroup } from './pqc';
+import { parsePqcMode, pqcPolicyNote, pqcTlsOptions, reportKeyExchange, resetPqcLogState, isPqGroup } from './pqc';
 
 const sock = (name?: string) => ({ getEphemeralKeyInfo: () => (name ? { type: 'TLSGroup', name } : null) }) as any;
 
@@ -45,9 +45,25 @@ describe('pqc policy', () => {
     expect(out).toHaveLength(3);
   });
 
-  it('stays silent when nothing was negotiated (TLS 1.2 / resumption)', () => {
+  it('stays silent when nothing was negotiated (TLS 1.2)', () => {
     const out: string[] = [];
-    reportKeyExchange('inbound', 'x', sock(undefined), (l) => out.push(l));
+    reportKeyExchange('outbound', 'x', sock(undefined), (l) => out.push(l));
+    expect(out).toHaveLength(0);
+  });
+
+  it('never logs inbound connections: Node cannot observe them', () => {
+    const out: string[] = [];
+    const s = { ...sock(undefined), getProtocol: () => 'TLSv1.3' } as any;
+    reportKeyExchange('inbound', 'x', s, (l) => out.push(l));
+    reportKeyExchange('inbound', 'x', sock('X25519'), (l) => out.push(l));
+    expect(out).toHaveLength(0);
+    expect(pqcPolicyNote('prefer')).toContain('inbound');
+  });
+
+  it('stays silent for a reused session', () => {
+    const out: string[] = [];
+    const s = { ...sock(undefined), getProtocol: () => 'TLSv1.3', isSessionReused: () => true } as any;
+    reportKeyExchange('outbound', 'shepherd', s, (l) => out.push(l));
     expect(out).toHaveLength(0);
   });
 

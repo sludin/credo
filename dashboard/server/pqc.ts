@@ -34,10 +34,15 @@ const seen = new Map<string, { group: string; at: number }>();
 export function reportKeyExchange(
   direction: 'inbound' | 'outbound',
   peer: string,
-  socket: Pick<TLSSocket, 'getEphemeralKeyInfo'> & Partial<Pick<TLSSocket, 'getProtocol'>>,
+  socket: Pick<TLSSocket, 'getEphemeralKeyInfo'> & Partial<Pick<TLSSocket, 'getProtocol' | 'isSessionReused'>>,
   write: (line: string) => void = (l) => process.stderr.write(l),
   now: number = Date.now(),
 ): void {
+  // Node only implements getEphemeralKeyInfo() for client sockets, so an accepted
+  // connection's key exchange cannot be observed from here (enforcement in `require` mode
+  // still works through ecdhCurve). pqcPolicyNote() says so once at startup.
+  if (direction === 'inbound') return;
+
   let group: string | undefined;
   try {
     group = (socket.getEphemeralKeyInfo() as { name?: string } | null)?.name;
@@ -47,7 +52,8 @@ export function reportKeyExchange(
   if (!group) {
     // Older Node versions do not name hybrid groups in getEphemeralKeyInfo(). Say so once per
     // peer rather than staying silent, so a missing line is never mistaken for "all good".
-    if (socket.getProtocol?.() === 'TLSv1.3') {
+    // A reused session negotiated nothing new, so there is nothing to report either way.
+    if (socket.getProtocol?.() === 'TLSv1.3' && !socket.isSessionReused?.()) {
       const unknownKey = `${direction}:${peer}:unknown`;
       if (!seen.has(unknownKey)) {
         seen.set(unknownKey, { group: '', at: now });
@@ -71,6 +77,14 @@ export function reportKeyExchange(
       `[dashboard] WARN PQC FALLBACK: negotiated a classical key exchange direction=${direction} peer=${peer} group=${group}; peer does not support ${PQC_GROUP}\n`,
     );
   }
+}
+
+/** One line for the startup log describing the active policy and what can be observed. */
+export function pqcPolicyNote(mode: PqcMode): string {
+  return (
+    `[dashboard] pqcMode=${mode} (outbound connections log their key exchange; ` +
+    `Node cannot report the key exchange of inbound connections)\n`
+  );
 }
 
 /** Test hook. */

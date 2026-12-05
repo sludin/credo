@@ -21,7 +21,7 @@ import { createLogsRouter } from './routes-logs';
 import { isValidHostname } from './dns-validate';
 import { isBlockedSsrfTarget } from './ssrf-guard';
 import { reloadTlsSecureContext } from './tls-reload';
-import { pqcTlsOptions, reportKeyExchange } from './pqc';
+import { pqcPolicyNote, pqcTlsOptions } from './pqc';
 
 type Assignment = {
   corgi: string;
@@ -990,9 +990,7 @@ async function main(): Promise<void> {
   server.on('tlsClientError', (err) => {
     process.stderr.write(`[dashboard] TLS client error: ${err.message}\n`);
   });
-  server.on('secureConnection', (socket) => {
-    reportKeyExchange('inbound', socket.remoteAddress ?? 'unknown', socket);
-  });
+  process.stderr.write(pqcPolicyNote(config.pqcMode));
 
   // Re-reads config (so a changed tls.certPath/keyPath is picked up too, not
   // just a changed file at the same path) and hot-swaps the TLS cert with
