@@ -21,7 +21,7 @@ Use one generic build override block in deploy config so operators can pass arbi
 
 **Relevant files**
 - `/Users/sludin/Documents/projects/credo/scripts/deploy` — parse and apply generic build overrides.
-- `/Users/sludin/Documents/projects/credo/deploy/deploy-script.md` — document `buildOverrides` schema and examples.
+- `/Users/sludin/Documents/projects/credo/deploy/install-script.md` — document `buildOverrides` schema and examples.
 - `/Users/sludin/Documents/projects/credo/.deploy.json` — add overrides for Synology-hosted services.
 - `/Users/sludin/Documents/projects/credo/.deploy-remote.json` — if used for Synology, add missing rustTarget and overrides there too.
 - `/Users/sludin/Documents/projects/credo/docs/deploy/synology.md` — reference concrete deploy config snippet.

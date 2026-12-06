@@ -1,29 +1,27 @@
-# Deploy Script Reference
+# Install Script Reference
 
-`scripts/deploy` builds and deploys credo service binaries to remote (or local) hosts.
+`scripts/install` builds and deploys credo services to remote (or local) hosts. It replaced `scripts/deploy`; the config file is now `.install.json` (previously `.deploy.json`).
+
+Subcommands: `scripts/install init` generates `.install.json` interactively, and `scripts/install setup [target]` creates service users, groups, directories and units on the configured hosts (add one corgi later with `setup corgi:<name>`).
 
 ## Quick start
 
 ```bash
-./scripts/deploy                        # deploy everything (uses .deploy.json)
-./scripts/deploy shepherd               # deploy shepherd only
-./scripts/deploy corgi                  # deploy all corgis
-./scripts/deploy corgi:corgi-01         # deploy one corgi
-./scripts/deploy --dry-run all          # preview without transferring
-./scripts/deploy --print-build-cmd shepherd  # print the resolved Rust build command
-./scripts/deploy --parallel all         # deploy all targets concurrently
-./scripts/deploy --config .deploy-local.json shepherd   # use an alternate config
+./scripts/install                        # deploy everything (uses .install.json)
+./scripts/install shepherd               # deploy shepherd only
+./scripts/install corgi                  # deploy all corgis
+./scripts/install corgi:corgi-01         # deploy one corgi
+./scripts/install --dry-run all          # preview without transferring
+./scripts/install --print-build-cmd shepherd  # print the resolved Rust build command
+./scripts/install --parallel all         # deploy all targets concurrently
+./scripts/install --config .install-local.json shepherd   # use an alternate config
 ```
 
 ## Config file
 
-The script reads `.deploy.json` by default (override with `--config`). The repo includes three config files:
+The script reads `.install.json` in the repo root by default (override with `--config`). The file is gitignored because it holds your hosts. Start from `examples/.install.json.example`, or run `scripts/install init`.
 
-| File | Purpose |
-|---|---|
-| `.deploy.json` | Production hosts |
-| `.deploy-local.json` | Local macOS development (host: `"local"`) |
-| `.deploy-remote.json` | Production hosts accessed over SSH port forwarding |
+The production copy is kept in the private `credo-config` repo as `install.json`; copy it to `.install.json` when setting up a new workstation.
 
 ### Top-level structure
 
@@ -55,8 +53,11 @@ The script reads `.deploy.json` by default (override with `--config`). The repo 
 | `buildOverrides` | object | `{}` | Optional build-only overrides for Rust targets. Supports `env` (string map applied only to the build subprocess) and `args` (string array appended to `cargo zigbuild`). |
 | `owner` | string | — | `"user:group"` — `sudo chown -R` applied after sync. Auto-set to `remoteUser:remoteGroup` when those fields are present and `owner` is omitted. |
 | `dirMode` | string | — | Octal mode string — `sudo chmod` applied to `remoteDir` after chown, e.g. `"750"` |
-| `rsyncOpts` | string | — | Extra rsync flags, e.g. `"-O"` for OpenWRT targets |
-| `serviceName` | string | — | systemd unit name, e.g. `"credo-shepherd"`. Auto-runs `sudo systemctl restart <name>` after a successful deploy. |
+| `rsyncOpts` | string | — | Extra rsync flags, e.g. `"-O"` for OpenWRT or FreeBSD targets |
+| `serviceName` | string | — | systemd unit name (e.g. `"credo-shepherd"`) or, on FreeBSD, the rc.d service name (e.g. `"corgi"`). Auto-restarts after a successful deploy. |
+| `platform` | string | `"linux"` | `"linux"` or `"freebsd"`. FreeBSD restarts with `sudo service <name> onerestart` (`onereload` for `restartMode: "reload"`), and `setup` writes an rc.d script. Corgi entries only. |
+| `serviceUid` | number | `1010` | uid/gid of the corgi account `setup` creates (keep it below 2000). Corgi entries only. |
+| `initialConfig` | string | — | Path to a `corgi.config.json` installed by `setup` if none exists yet. Corgi entries only. |
 | `restartMode` | string | `"restart"` | Controls the `systemctl` verb when `serviceName` is set: `"restart"`, `"reload"` (sends SIGHUP), or `"none"` (suppress auto-restart). |
 | `postDeploy` | string | — | Shell command run on the remote after install. Takes precedence over `serviceName`/`restartMode` when set. |
 | `sudoRsync` | boolean | `false` | Use `sudo` on the remote for `mkdir` and `rsync`. Required when the target directory is owned by a different user than the SSH login user. |
@@ -162,3 +163,14 @@ Example output:
 ## Dry run
 
 `--dry-run` builds the binary / runs the TypeScript build but passes `--dry-run` to rsync, so no files are transferred. It also skips `ensure_dir`, `chown`, `chmod`, and `postDeploy`. Use it to verify the rsync command and file list before a real deploy.
+
+## Failure handling
+
+Every step (directory creation, rsync, chown, chmod, postDeploy) must succeed. A failing step aborts that target, prints `ERROR`, and makes the script exit non-zero; it never reports `Done` after a failure. A declared file that does not exist locally is skipped with a warning, both when staging and when running `chown`.
+
+Remote commands are wrapped in `sh -c` where they use shell grouping, so targets whose login shell is csh (the OPNsense router, `odin`) work. Run any ad hoc commands on such a host through `sh -s`.
+
+## Deploying to the OPNsense router (corgi-06)
+
+The router is a FreeBSD corgi: set `"platform": "freebsd"`, `"rustTarget": "x86_64-unknown-freebsd"`, `"rsyncOpts": "-O"`, and `serviceName: "corgi"`. Its SSH alias is `odin`.
+
