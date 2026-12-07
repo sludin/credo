@@ -5,6 +5,7 @@ import { StatusBadge, certTone } from '../components/StatusBadge';
 import { monitorTone, monitorLabel, monitorCheckUrl } from '../utils/monitor';
 import { visibleColumns, type ColumnDef } from '../lib/columns';
 import type { CertStoreEntry, FlockCert } from '../types';
+import { renewalEstimate, renewalLabel, type RenewalEstimate } from '../lib/renewal';
 
 export type CertColumnKey =
   | 'domain' | 'corgi' | 'ca' | 'daysLeft' | 'expires' | 'status'
@@ -14,14 +15,12 @@ export type CertRow = { corgi: string; cert: FlockCert; store?: CertStoreEntry; 
 
 export type CertColumn = ColumnDef<CertColumnKey, CertRow>;
 
-/** Shepherd's own fallback when an assignment has no renewBeforeDays set (shepherd/src/config.rs). */
-const DEFAULT_RENEW_BEFORE_DAYS = 30;
-
-/** Days until Shepherd will actually attempt renewal: daysLeft - renewBeforeDays.
- * <= 0 means it's already due (will renew on the next renewal sweep). */
-function willRenewInDays(row: CertRow): number {
-  const renewBefore = row.store?.assignment?.renewBeforeDays ?? DEFAULT_RENEW_BEFORE_DAYS;
-  return row.daysLeft - renewBefore;
+function willRenew(row: CertRow): RenewalEstimate | null {
+  return renewalEstimate({
+    daysLeft: row.daysLeft,
+    renewBeforeDays: row.store?.assignment?.renewBeforeDays,
+    ariRenewAt: row.store?.ariRenewAt,
+  });
 }
 
 /** "Apr 30 14:51:20 2027 GMT" → "Apr 30, 2027" (handles single-digit day padding) */
@@ -112,10 +111,11 @@ export const CERT_COLUMNS: CertColumn[] = [
   },
   {
     key: 'willRenewIn', header: 'Will Renew In', sortable: true,
-    sortValue: (row) => willRenewInDays(row),
+    sortValue: (row) => willRenew(row)?.days ?? Infinity,
     render: (row) => {
-      const n = willRenewInDays(row);
-      return <td className={n <= 0 ? 'text-yellow' : 'text-muted'}>{n <= 0 ? 'Due' : `${n}d`}</td>;
+      const e = willRenew(row);
+      if (!e) return <td className="text-muted">—</td>;
+      return <td className={e.days <= 0 ? 'text-yellow' : 'text-muted'}>{renewalLabel(e)}</td>;
     },
   },
 ];

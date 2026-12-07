@@ -7,8 +7,8 @@ import { monitorLabel, monitorTone } from '../utils/monitor';
 import { Topbar } from '../components/Shell';
 import type { ColumnDef } from '../lib/columns';
 import type { Assignment, CertStoreEntry, CorgiState, FlockCert } from '../types';
+import { DEFAULT_RENEW_BEFORE_DAYS, renewalEstimate, renewalLabel, type RenewalEstimate } from '../lib/renewal';
 
-const DEFAULT_RENEW_BEFORE_DAYS = 30;
 
 type MetadataRow = {
   assignment: Assignment;
@@ -20,9 +20,12 @@ type MetadataRow = {
 
 type SortDir = 'asc' | 'desc';
 
-function willRenewIn(row: MetadataRow): number | null {
-  if (row.daysLeft === null) return null;
-  return row.daysLeft - (row.assignment.renewBeforeDays ?? DEFAULT_RENEW_BEFORE_DAYS);
+function willRenew(row: MetadataRow): RenewalEstimate | null {
+  return renewalEstimate({
+    daysLeft: row.daysLeft,
+    renewBeforeDays: row.assignment.renewBeforeDays,
+    ariRenewAt: row.certEntry?.ariRenewAt,
+  });
 }
 
 function hooksLabel(a: Assignment): string {
@@ -73,11 +76,11 @@ const COLUMNS: ColumnDef<string, MetadataRow>[] = [
     sortValue: (r) => r.assignment.renewBeforeDays ?? DEFAULT_RENEW_BEFORE_DAYS,
     render: (r) => <td>{r.assignment.renewBeforeDays ?? DEFAULT_RENEW_BEFORE_DAYS}</td> },
   { key: 'willRenewIn', header: 'Will Renew In', sortable: true,
-    sortValue: (r) => willRenewIn(r) ?? Infinity,
+    sortValue: (r) => willRenew(r)?.days ?? Infinity,
     render: (r) => {
-      const n = willRenewIn(r);
-      if (n === null) return <td className="text-muted">—</td>;
-      return <td className={n <= 0 ? 'text-yellow' : undefined}>{n <= 0 ? 'Due' : `${n}d`}</td>;
+      const e = willRenew(r);
+      if (!e) return <td className="text-muted">—</td>;
+      return <td className={e.days <= 0 ? 'text-yellow' : undefined}>{renewalLabel(e)}</td>;
     } },
   { key: 'validationType', header: 'Validation Type', sortable: true,
     sortValue: (r) => r.assignment.validation?.type ?? 'none-01',

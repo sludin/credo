@@ -78,6 +78,7 @@ pub fn read_cert_store_entry(store_dir: &Path, cert_name: &str) -> Option<CertSt
     let valid_to = chrono::DateTime::from_timestamp(not_after, 0)?;
     let expires_in_days = (valid_to - Utc::now()).num_days();
     let valid_from = chrono::DateTime::from_timestamp(cert.validity().not_before.timestamp(), 0);
+    let ari = read_ari_window(store_dir, cert_name);
 
     Some(CertStoreEntry {
         name: cert_name.to_string(),
@@ -86,7 +87,10 @@ pub fn read_cert_store_entry(store_dir: &Path, cert_name: &str) -> Option<CertSt
         expires_in_days: Some(expires_in_days),
         subject: Some(cert.subject().to_string()),
         valid_from,
-        ari: read_ari_window(store_dir, cert_name),
+        ari_renew_at: ari
+            .as_ref()
+            .and_then(|w| crate::ari::usable_ari_renew_at(w, cert_name, valid_to)),
+        ari,
     })
 }
 

@@ -107,6 +107,8 @@ export type CertStoreEntry = {
   expiresInDays?: number;
   subject?: string;
   assignment?: CertStoreAssignment;
+  /** When Shepherd will renew because of the CA's ARI window; absent without a usable window. */
+  ariRenewAt?: string | null;
 };
 
 export type CertStorePayload = {

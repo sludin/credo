@@ -386,6 +386,8 @@ pub struct CertStoreEntry {
     pub subject: Option<String>,
     pub valid_from: Option<DateTime<Utc>>,
     pub ari: Option<AriWindow>,
+    /// When Shepherd will renew because of the ARI window; absent when there is no usable window.
+    pub ari_renew_at: Option<DateTime<Utc>>,
 }
 
 /// A suggested ACME Renewal Information (RFC 9773) renewal window for a cert, as last

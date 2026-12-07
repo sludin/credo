@@ -130,6 +130,18 @@ pub fn ari_renew_at(window: &AriWindow, cert_name: &str) -> DateTime<Utc> {
     window.start + Duration::milliseconds((span_ms as f64 * fraction) as i64)
 }
 
+/// The ARI renewal instant for a cert, or `None` when the window cannot be used. A window
+/// that opens after the cert has already expired is nonsense; ignoring it keeps an expiring
+/// cert from being left in service. This is the single place that rule lives: the renewal
+/// decision and the cert store listing (what the dashboard shows) both call it.
+pub fn usable_ari_renew_at(
+    window: &AriWindow,
+    cert_name: &str,
+    valid_to: DateTime<Utc>,
+) -> Option<DateTime<Utc>> {
+    (window.start < valid_to).then(|| ari_renew_at(window, cert_name))
+}
+
 /// Decides whether to renew. Precedence: a plausible ARI window wins; otherwise the
 /// percent-remaining setting; otherwise the days threshold.
 ///
@@ -142,10 +154,8 @@ pub fn renewal_reason(
     ari: Option<&AriWindow>,
     policy: RenewalPolicy,
 ) -> Option<RenewalReason> {
-    // An ARI window that opens after the cert has already expired is nonsense; ignore it
-    // rather than let it keep an expiring cert in service.
-    if let Some(w) = ari.filter(|w| w.start < valid_to) {
-        return (now >= ari_renew_at(w, cert_name)).then_some(RenewalReason::AriWindow);
+    if let Some(at) = ari.and_then(|w| usable_ari_renew_at(w, cert_name, valid_to)) {
+        return (now >= at).then_some(RenewalReason::AriWindow);
     }
 
     if let (Some(pct), Some(from)) = (policy.renew_at_percent_remaining, valid_from) {
@@ -291,6 +301,16 @@ mod tests {
             renewal_reason(t(15), "c", Some(t(1)), to, Some(&bogus), DAYS30),
             Some(RenewalReason::DaysThreshold)
         );
+    }
+
+    #[test]
+    fn usable_ari_renew_at_matches_the_decision_and_rejects_bogus_windows() {
+        let to = t(20);
+        let w = window(10, 12, 1);
+        let at = usable_ari_renew_at(&w, "c", to).expect("usable");
+        assert!(at >= w.start && at <= w.end);
+        assert_eq!(at, ari_renew_at(&w, "c"));
+        assert!(usable_ari_renew_at(&window(25, 26, 1), "c", to).is_none());
     }
 
     #[test]
